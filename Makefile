@@ -82,10 +82,10 @@ OBJDUMP = $(TOOLPREFIX)objdump
 # until you fill them in, so unused-variable and unused-function
 # warnings are not errors here. Everything else is still -Werror.
 CFLAGS = -fno-pic -static -fno-builtin -fno-strict-aliasing -Og -Wno-infinite-recursion -Wall -MD -ggdb -Werror -fno-omit-frame-pointer -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-function 
-# This flag disables default optimizations or features that are enabled by default.
-# In particular, it disables SIMD optimizations. Cleaner than:
-# CFLAGS += -mno-mmx -mno-sse -mno-sse2 -mno-sse3 -mno-ssse3 -mno-sse4 -mno-sse4a -mno-sse4.1 -mno-sse4.2 -mfpmath=387
-CFLAGS += -mno-default
+# No SSE, MMX or x87 code: xv6 does not enable SSE (CR4.OSFXSR), so an
+# SSE instruction is an invalid opcode (trap 6). -mno-default alone does
+# not prevent it: gcc 11 copies 16-byte structs with movdqa (pvrun()).
+CFLAGS += -mno-default -mgeneral-regs-only
 CFLAGS += $(shell $(CC) -fno-stack-protector -E -x c /dev/null >/dev/null 2>&1 && echo -fno-stack-protector)
 # -MD, as in CFLAGS: without it, a .S file is not rebuilt when a header
 # it includes changes (pvapi.h's hypercall numbers, for one).
