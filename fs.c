@@ -20,6 +20,7 @@
 #include "fs.h"
 #include "buf.h"
 #include "file.h"
+#include "ns.h"
 
 #define min(a, b) ((a) < (b) ? (a) : (b))
 static void itrunc(struct inode*);
@@ -683,12 +684,8 @@ skipelem(char *path, char *name)
 static struct inode*
 namex(char *path, int nameiparent, char *name)
 {
-  struct inode *ip, *next;
-
-  if(*path == '/')
-    ip = iget(ROOTDEV, ROOTINO);
-  else
-    ip = idup(myproc()->cwd);
+  struct inode *ip, *next, *root = myproc()->ns->mnt_ns->root;
+  ip = *path == '/' ? root : idup(myproc()->cwd); // start at either / or cwd
 
   while((path = skipelem(path, name)) != 0){
     ilock(ip);
@@ -701,7 +698,10 @@ namex(char *path, int nameiparent, char *name)
       iunlock(ip);
       return ip;
     }
-    if((next = dirlookup(ip, name, 0)) == 0){
+    // refuse to step above root (in case `chroot`ed)
+    if ((namecmp(name, "..") == 0) && ip == root)
+      continue;
+    if ((next = dirlookup(ip, name, 0)) == 0) {
       iunlockput(ip);
       return 0;
     }

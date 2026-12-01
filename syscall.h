@@ -28,3 +28,4 @@
 #define SYS_vminject 27
 #define SYS_fdready  28
 #define SYS_consraw  29
+#define SYS_unshare 30

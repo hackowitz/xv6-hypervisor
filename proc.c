@@ -4,6 +4,7 @@
 #include "memlayout.h"
 #include "mmu.h"
 #include "x86.h"
+#include "ns.h"
 #include "proc.h"
 #include "spinlock.h"
 
@@ -137,6 +138,9 @@ userinit(void)
   p->tf->rsp = PGSIZE;
   p->tf->rip = 0;  // beginning of initcode.S
 
+  // initial setup user namespace
+  p->ns = nsinit();
+
   safestrcpy(p->name, "initcode", sizeof(p->name));
   p->cwd = namei("/");
 
@@ -208,6 +212,10 @@ fork(void)
 
   safestrcpy(np->name, curproc->name, sizeof(curproc->name));
 
+  // copy namespace; increment refcount
+  np->ns = curproc->ns;
+  np->ns->refcount++;
+
   pid = np->pid;
 
   acquire(&ptable.lock);
@@ -246,6 +254,12 @@ exit(void)
   iput(curproc->cwd);
   end_op();
   curproc->cwd = 0;
+
+  // decrement namespace refcount
+  curproc->ns->refcount--;
+  if (!curproc->ns->refcount) {
+    // TODO: delete the namespace
+  }
 
   acquire(&ptable.lock);
 
@@ -531,4 +545,9 @@ procdump(void)
     }
     cprintf("\n");
   }
+}
+
+void
+unshare(int pid) {
+  // TODO
 }
