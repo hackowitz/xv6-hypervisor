@@ -1,3 +1,4 @@
+*.zip
 *~
 _*
 *.o
@@ -11,9 +12,9 @@ bootblock
 entryother
 initcode
 initcode.out
-kernel
+*kernel
 kernelmemfs
-mkfs
+mkfs*
 fmt
 .gdbinit
 .vscode/
@@ -29,3 +30,4 @@ xv6pvkernel
 pvkernel.ld
 pvguest/
 *.img.lock
+
