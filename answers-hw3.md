@@ -16,31 +16,38 @@ answers stay in answers.md and answers-hw2.md). Replace each
 
 > In 64-bit mode the guest kernel cannot run in ring 1 (see "Why not ring 1?"). Suppose it did anyway, with the same shadow page tables. Name one piece of host memory it could then read or write that it cannot from ring 3, and the SDM rule that allows it.
 
-**Answer:** (your answer)
+**Answer:** Paging treats all rings $\lt 3$ as priveleged, and so it could read the host kernel in high address space. SDM 5.6.1 explains this explicitly, with several items detailing that data may be read from (if read protection key allows) and written to (if write protection key allows) any supervisor-mode address.
 
 ### Question 1.2
 
 > The guest kernel is linked at 4 TB. What would go wrong if it kept the host's `KERNBASE`, 8 TB, and the hypervisor mapped it there in the shadows? Think of the first trap from the guest.
 
-**Answer:** (your answer)
+**Answer:** The host's own kernel lives in the guest's memory at 8TB. The first trap from the guest would stay within the guest rather than exiting to the host, and so never successfully exit. I'm guessing this would cause a triple fault almost immediately, on the first memory access.
 
 ### Question 1.3
 
 > `pv_enter()` points `TSS.RSP0` just below its own frame. Suppose it left `RSP0` at the top of the kernel stack. Describe what the guest's first exit would overwrite and what would happen when `pv_exit` returns.
 
-**Answer:** (your answer)
+**Answer:** It would overwrite the trap frame for `runpv`, which invoked `pvrun` (which invokes `pv_enter` and `pv_exit`) `pv_exit` would incorrectly return into the guest instead of `runpv`.
 
 ### Question 1.4
 
 > A host timer tick arrives while the guest runs. List, in order, the functions it passes through in the host kernel until the guest runs again, and say why `pvhandle()` calls `yield()` for it.
 
-**Answer:** (your answer)
+**Answer:**
+- `trap` traps the interrupt and decides in the first `if` statement to call...
+- `pvexit`, which calls...
+- `pv_exit`, which returns to...
+- `pvhandle`, which checks `trapno == T_IRQ0 + IRQ_TIMER` and calls...
+- `yield` to give control to the host scheduler, lust like any other user program.
+
+The reason `pvhandle` calls `yield` is because the guest is a user program and needs to behave like one. The host uses timer interrupts to schedule user programs, and the guest is no different.
 
 ### Question 1.5
 
 > The hypercall gate has DPL 3, so the guest's user programs can reach it as well as the guest's kernel. Why can't the hypervisor simply give the gate DPL 1 or 2 and let only the guest kernel through? (Which CPL does the guest kernel run at?)
 
-**Answer:** (your answer)
+**Answer:** The guest kernel itself is in ring 3, and the DPL must be high enough for the guest kernel to call it, so it must be `DPL=3`. If the CPL were lower (1 or 2), hypercalls from the guest kernel would trigger a general protection fault. I'm guessing this means the `hypercall` implementation in part 3 must check in software whether the calling process is a guest kernel or guest user program, but this is speculation until I reach that part of the assignment.
 
 ## Part 2: Shadow page tables
 
