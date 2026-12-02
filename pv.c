@@ -99,15 +99,39 @@ void pv_exit(uint64 hostrsp) __attribute__((noreturn));
 // PTE_W and PTE_U bits that every level grants. Returns -1 if va is not
 // mapped, or not to guest memory.
 static int
-pvwalk(uint64 va, uint64 *gpa, int *perm)
-{
-  uint64 table, e, size;
-  int level;
+pvwalk(uint64 gva, uint64 *gpa, int *permission) {
+  uint64 *table, entry, mask; // page table, page table entry, -
+  int level, index;
 
-  /* HW3 Part 2: write this function; see HW3.md. */
+  // guest is running with paging off
+  if (pv.cr3 == 0) {
+    *gpa = gva;
+    *permission = PTE_W;
+    return *gpa < PV_MEM ? 0 : -1;
+  }
+
   *gpa = 0;
-  *perm = 0;
-  return -1;
+  *permission = PTE_W | PTE_U;
+
+  // FIXME: does the guest set CR3? This might be unsafe
+  table = (uint64 *)pv.mem[pv.cr3 / PGSIZE];
+  for (level = 3; level > 0; --level) {
+    index = (gva >> (12 + 9 * level)) & 0x01FF;
+    entry = table[index]; // GPA and flags
+    if (!(entry & PTE_P)) // The entry is not present
+      return -1;
+    *permission &= (entry & (PTE_W | PTE_U));
+    table = (uint64 *)pv.mem[(entry & 0x000FFFFFFFFFF000ULL) / PGSIZE];
+    // if page size bit is set in level 2 or 1
+    if ((entry & PTE_PS) && ((level == 2) | (level == 1)))
+      break;
+  }
+
+  // Return the leaf entry
+  entry = table[(gva >> 12) & 0x01FF];
+  mask = ((~0ULL) << (12 + 9 * level));
+  *gpa = (entry & mask) | (gva & ~mask);
+  return 0;
 }
 
 // Copy n bytes between buf and guest-virtual address va: into the
