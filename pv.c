@@ -100,13 +100,6 @@ void pv_exit(uint64 hostrsp) __attribute__((noreturn));
 // mapped, or not to guest memory.
 static int
 pvwalk(uint64 gva, uint64 *gpa, int *permission) {
-#define CHECK_AND_STEP(pte)                                                                        \
-  {                                                                                                \
-    if (PTE_ADDR(pte) >= PV_MEM) /* out-of-bounds access */                                        \
-      return -1;                                                                                   \
-    table = (uint64 *)pv.mem[PTE_ADDR(pte) / PGSIZE];                                              \
-  }
-
   uint64 *table, entry; // page table, page table entry
   int level = 3, shift = 12 + 9 * level;
 
@@ -116,15 +109,20 @@ pvwalk(uint64 gva, uint64 *gpa, int *permission) {
     *permission = PTE_W;
   } else {
     *permission = PTE_W | PTE_U;
-    CHECK_AND_STEP(pv.cr3)
+
+    if (PTE_ADDR(pv.cr3) >= PV_MEM) /* out-of-bounds access */
+      return -1;
+    table = (uint64 *)pv.mem[PTE_ADDR(pv.cr3) / PGSIZE];
     // if at level 0 or large pages at level 2 or 1
-    for (; level || !((entry & PTE_PS) && (level < 3)); --level) {
-      shift >>= 9; // or shift = 12 + 9 * level
+    for (; level || !((entry & PTE_PS) && (level < 3)); --level, shift >>= 9) {
       entry = table[(gva >> shift) & 0x01FF];
       if (!(entry & PTE_P))
         return -1;
       *permission &= (entry & (PTE_W | PTE_U));
-      CHECK_AND_STEP(entry)
+
+      if (PTE_ADDR(entry) >= PV_MEM) /* out-of-bounds access */
+        return -1;
+      table = (uint64 *)pv.mem[PTE_ADDR(entry) / PGSIZE];
     }
 
     // Return the leaf entry
@@ -134,8 +132,6 @@ pvwalk(uint64 gva, uint64 *gpa, int *permission) {
     *gpa = (entry & ((~0ULL) << shift)) | (gva & ~((~0ULL) << shift));
   }
   return *gpa < PV_MEM ? 0 : -1;
-
-#undef CHECK_AND_STEP
 }
 
 // Copy n bytes between buf and guest-virtual address va: into the
@@ -195,8 +191,20 @@ pvfill(uint64 va, uint64 err)
   int perm;
   pte_t *pte;
 
-  /* HW3 Part 2: write this function; see HW3.md. */
-  return -1;
+  if (va >= KERNBASE)
+    return -1; // prevent access to host kernel space
+  if (pvwalk(va, &gpa, &perm) < 0)
+    return -1; // guest page fault
+  if (pv.user && !(perm & PTE_U))
+    return -1; // user tried to access non-user memory
+  if ((err & 0b10) && !(perm & PTE_W))
+    return -1; // write to write-protected page
+
+  pte = walkpml4(pv.shadow[pv.user], (void *)va, 1, 0);
+  *pte = PTE_ADDR(V2P(pv.mem[gpa / PGSIZE])) | PTE_FLAGS(perm | PTE_P | PTE_U);
+
+  ++pv.nfill;
+  return 0;
 }
 
 // The guest's virtual RFLAGS.IF.
