@@ -100,38 +100,42 @@ void pv_exit(uint64 hostrsp) __attribute__((noreturn));
 // mapped, or not to guest memory.
 static int
 pvwalk(uint64 gva, uint64 *gpa, int *permission) {
-  uint64 *table, entry, mask; // page table, page table entry, -
-  int level, index;
+#define CHECK_AND_STEP(pte)                                                                        \
+  {                                                                                                \
+    if (PTE_ADDR(pte) >= PV_MEM) /* out-of-bounds access */                                        \
+      return -1;                                                                                   \
+    table = (uint64 *)pv.mem[PTE_ADDR(pte) / PGSIZE];                                              \
+  }
+
+  uint64 *table, entry; // page table, page table entry
+  int level = 3, shift = 12 + 9 * level;
 
   // guest is running with paging off
   if (pv.cr3 == 0) {
     *gpa = gva;
     *permission = PTE_W;
-    return *gpa < PV_MEM ? 0 : -1;
-  }
+  } else {
+    *permission = PTE_W | PTE_U;
+    CHECK_AND_STEP(pv.cr3)
+    // if at level 0 or large pages at level 2 or 1
+    for (; level || !((entry & PTE_PS) && (level < 3)); --level) {
+      shift >>= 9; // or shift = 12 + 9 * level
+      entry = table[(gva >> shift) & 0x01FF];
+      if (!(entry & PTE_P))
+        return -1;
+      *permission &= (entry & (PTE_W | PTE_U));
+      CHECK_AND_STEP(entry)
+    }
 
-  *gpa = 0;
-  *permission = PTE_W | PTE_U;
-
-  // FIXME: does the guest set CR3? This might be unsafe
-  table = (uint64 *)pv.mem[pv.cr3 / PGSIZE];
-  for (level = 3; level > 0; --level) {
-    index = (gva >> (12 + 9 * level)) & 0x01FF;
-    entry = table[index]; // GPA and flags
+    // Return the leaf entry
+    entry = table[(gva >> shift) & 0x01FF];
     if (!(entry & PTE_P)) // The entry is not present
       return -1;
-    *permission &= (entry & (PTE_W | PTE_U));
-    table = (uint64 *)pv.mem[(entry & 0x000FFFFFFFFFF000ULL) / PGSIZE];
-    // if page size bit is set in level 2 or 1
-    if ((entry & PTE_PS) && ((level == 2) | (level == 1)))
-      break;
+    *gpa = (entry & ((~0ULL) << shift)) | (gva & ~((~0ULL) << shift));
   }
+  return *gpa < PV_MEM ? 0 : -1;
 
-  // Return the leaf entry
-  entry = table[(gva >> 12) & 0x01FF];
-  mask = ((~0ULL) << (12 + 9 * level));
-  *gpa = (entry & mask) | (gva & ~mask);
-  return 0;
+#undef CHECK_AND_STEP
 }
 
 // Copy n bytes between buf and guest-virtual address va: into the
