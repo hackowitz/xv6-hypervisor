@@ -102,7 +102,6 @@ static int
 pvwalk(uint64 gva, uint64 *gpa, int *permission) {
   uint64 *table, entry; // page table, page table entry
   int level = 3, shift = 12 + 9 * level;
-
   // guest is running with paging off
   if (pv.cr3 == 0) {
     *gpa = gva;
@@ -110,25 +109,23 @@ pvwalk(uint64 gva, uint64 *gpa, int *permission) {
   } else {
     *permission = PTE_W | PTE_U;
 
-    if (PTE_ADDR(pv.cr3) >= PV_MEM) /* out-of-bounds access */
+    if (PTE_ADDR(pv.cr3) >= PV_MEM) // out-of-bounds access
       return -1;
     table = (uint64 *)pv.mem[PTE_ADDR(pv.cr3) / PGSIZE];
-    // if at level 0 or large pages at level 2 or 1
-    for (; level || !((entry & PTE_PS) && (level < 3)); --level, shift >>= 9) {
+    for (;; --level, shift -= 9) {
       entry = table[(gva >> shift) & 0x01FF];
-      if (!(entry & PTE_P))
+      if (!(entry & PTE_P)) // entry not present
         return -1;
       *permission &= (entry & (PTE_W | PTE_U));
 
-      if (PTE_ADDR(entry) >= PV_MEM) /* out-of-bounds access */
+      // Level 0 is a 4 KB leaf; levels 2 and 1 may be 1 GB and 2 MB leaves.
+      if (level == 0 || ((level == 2 || level == 1) && (entry & PTE_PS)))
+        break;
+      if (PTE_ADDR(entry) >= PV_MEM) // out-of-bounds access
         return -1;
       table = (uint64 *)pv.mem[PTE_ADDR(entry) / PGSIZE];
     }
-
-    // Return the leaf entry
-    entry = table[(gva >> shift) & 0x01FF];
-    if (!(entry & PTE_P)) // The entry is not present
-      return -1;
+    // concat n=`shift` low bits to page address high bits
     *gpa = (entry & ((~0ULL) << shift)) | (gva & ~((~0ULL) << shift));
   }
   return *gpa < PV_MEM ? 0 : -1;
@@ -195,8 +192,8 @@ pvfill(uint64 va, uint64 err)
     return -1; // prevent access to host kernel space
   if (pvwalk(va, &gpa, &perm) < 0)
     return -1; // guest page fault
-  if (pv.user && !(perm & PTE_U))
-    return -1; // user tried to access non-user memory
+  if (pv.user && !(perm & PTE_U) && (pv.cr3 != 0))
+    return -1; // guest user tried to access non-user memory while paging enabled
   if ((err & 0b10) && !(perm & PTE_W))
     return -1; // write to write-protected page
 
