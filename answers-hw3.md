@@ -56,25 +56,36 @@ The reason `pvhandle` calls `yield` is because the guest is a user program and n
 
 > `pvfill()` gives every shadow entry `PTE_U`, including the guest kernel's pages. What keeps the guest's user programs from reading the guest kernel's memory? What would they be able to do if `pvfill()` skipped the mode check in step 3 of the contract? Give an example with xv6's `struct proc`.
 
-**Answer:** (your answer)
+**Answer:** The guest kernel itself runs in ring 3 so the paging hardware must actually have the user bit set in the shadow page table. Tp preserve memory safety, the host kernel keeps two separate shadow page tables and manages the permissions in software. If the host did not have this check, the guest user programs could control guest kernel memory and escape. I'm not exactly sure where the `struct proc` plays into this, but the `pv.user` flag is checked by the host and the guest must set this flag for guest user processes.
 
 ### Question 2.2
 
 > In the stats line at the beginning of this handout, the guest made 144 `CR3` loads and took 10907 shadow fills, about 75 per load. Most of these refill the guest kernel's own mappings, which are the same in every one of the guest's page tables. Propose a way to keep them across a `CR3` load. What must the guest promise for it to be correct, and which feature of the real CPU does the same (SDM 5.10.2.4)?
 
-**Answer:** (your answer)
+**Answer:** The guest kernel must be mapped to the same virtual address range in all guest processes, so they can safely be skipped by a cache invalidation. X86 allows "global paging" for leaves of the pageing structure that are unaffected by paging caches. In software, the page table flushing hypercall could skip these pages with the global flag (bit 8) set.
 
 ### Question 2.3
 
 > Suppose `pvwalk()` did not check the table addresses in the guest's entries. Describe what a malicious guest kernel could write in its page tables to make the host read memory outside the guest, and what the host would do with what it read.
 
-**Answer:** (your answer)
+**Answer:** The guest addresses are used to index into the host's `pv.mem[]` array. A malicious guest could access memory at an out-of-bounds address to access the host's `pv.hostrsp` (at 3 pages past `NPVPAGES`) and modify the value to return control into the guest on a VM exit, instead of to the hypervisor.
 
 ### Question 2.4
 
 > A guest user program reads the byte at 0x40000100000, the guest kernel's first page. Follow the access step by step, from the CPU's fault to the guest kernel's message that kills the program: which shadow is loaded, why it has no entry, what `pvwalk()` and `pvfill()` return, and what `pvhandle()` does next. (Part 4 delivers the fault; you can answer from `pvhandle()`'s code.)
 
-**Answer:** (your answer)
+**Answer:**
+- `trap` sees the interrupt is `fromguest` and calls...
+- `pvexit`, which calls...
+- `pvexit`, which calls...
+- `pv_exit`, which returns to `pv_enter`'s caller, ...
+- `pvloop`, which calls...
+- `pvhandle`, which checks `trapno == T_PGFLT` and calls...
+- `pvfill`, which looks up the address and permissions via...
+- `pvwalk`, which finds the appropriate page and unsets the user permission flag and returns success to...
+- `pvfill` checks the permission is not set for teh user process and returns failure to...
+- `pvhandle` which sees the guest should page fault and injects the error to the guest with...
+- `pvtrap`, which I will write in part 4.
 
 ## Part 3: Paravirtualizing the guest kernel
 
