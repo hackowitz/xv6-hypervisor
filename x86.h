@@ -80,8 +80,14 @@ extern volatile struct pvcpu pvcpu;
 static inline uint64
 hypercall(uint64 nr, uint64 a0, uint64 a1, uint64 a2)
 {
-  /* HW3 Part 3: write this function; see HW3.md. */
-  return -1;
+  uint64 status;
+  asm volatile(
+      "int %c1"                                          // instruction
+      : "=a"(status)                                     // outputs
+      : "i"(T_HCALL), "a"(nr), "D"(a0), "S"(a1), "d"(a2) // inputs
+      : "memory", "cc"                                   // clobbered
+  );
+  return status;
 }
 
 // HW3 Part 3: also write the paravirtual cli(), sti(), lidt(), rcr2(),
