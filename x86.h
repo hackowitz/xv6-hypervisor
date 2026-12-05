@@ -97,7 +97,7 @@ hypercall(uint64 nr, uint64 a0, uint64 a1, uint64 a2)
 static inline void
 cli(void)
 {
-    asm volatile("cli");
+  asm volatile("cli");
 }
 
 static inline void
@@ -146,29 +146,40 @@ struct gatedesc;
 static inline void
 lidt(struct gatedesc *p, int size)
 {
-  volatile ushort pd[5];
-
-  pd[0] = size-1;
-  pd[1] = (uint64)p;
-  pd[2] = (uint64)p >> 16;
-  pd[3] = (uint64)p >> 32;
-  pd[4] = (uint64)p >> 48;
-
+#ifdef PARAVIRT
+  hypercall(HC_LIDT, p, 0, 0);
+#else
+  volatile ushort pd[5] = {
+      size - 1,
+      (uint64)p,
+      (uint64)p >> 16,
+      (uint64)p >> 32,
+      (uint64)p >> 48,
+  };
   asm volatile("lidt (%0)" : : "r" (pd));
+#endif
 }
 
 static inline uint64
 rcr2(void)
 {
+#ifdef PARAVIRT
+  return pvcpu.cr2;
+#else
   uint64 val;
   asm volatile("movq %%cr2,%0" : "=r" (val));
   return val;
+#endif
 }
 
 static inline void
 lcr3(uint64 val)
 {
-  asm volatile("movq %0,%%cr3" : : "r" (val));
+#ifdef PARAVIRT
+  hypercall(HC_LCR3, val, 0, 0);
+#else
+  asm volatile("movq %0,%%cr3" : : "r"(val));
+#endif
 }
 
 static inline uint64
