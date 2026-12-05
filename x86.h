@@ -97,13 +97,27 @@ hypercall(uint64 nr, uint64 a0, uint64 a1, uint64 a2)
 static inline void
 cli(void)
 {
+#ifdef PARAVIRT
+  asm volatile("" : : : "memory");
+  pvcpu.vif = 0;
+  asm volatile("" : : : "memory");
+#else
   asm volatile("cli");
+#endif
 }
 
 static inline void
 sti(void)
 {
-    asm volatile("sti");
+#ifdef PARAVIRT
+  asm volatile("" : : : "memory");
+  pvcpu.vif = 1;
+  asm volatile("" : : : "memory");
+  if (pvcpu.pending)
+    hypercall(HC_STI, 0, 0, 0);
+#else
+  asm volatile("sti");
+#endif
 }
 
 static inline uint
@@ -237,6 +251,10 @@ readrflags(void)
 {
   uint64 rflags;
   asm volatile("pushfq; popq %0" : "=r" (rflags));
+#ifdef PARAVIRT
+  // guest sees virtual interrupt flag
+  rflags = pvcpu.vif ? rflags | FL_IF : rflags & ~FL_IF;
+#endif
   return rflags;
 }
 
