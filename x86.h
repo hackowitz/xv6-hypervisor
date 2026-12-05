@@ -82,7 +82,7 @@ hypercall(uint64 nr, uint64 a0, uint64 a1, uint64 a2)
 {
   uint64 status;
   asm volatile(
-      "int %c1"                                          // instruction
+      "int $%c1"                                         // instruction
       : "=a"(status)                                     // outputs
       : "i"(T_HCALL), "a"(nr), "D"(a0), "S"(a1), "d"(a2) // inputs
       : "memory", "cc"                                   // clobbered
@@ -161,7 +161,7 @@ static inline void
 lidt(struct gatedesc *p, int size)
 {
 #ifdef PARAVIRT
-  hypercall(HC_LIDT, p, 0, 0);
+  hypercall(HC_LIDT, (uint64)p, 0, 0);
 #else
   volatile ushort pd[5] = {
       size - 1,
@@ -253,7 +253,7 @@ readrflags(void)
   asm volatile("pushfq; popq %0" : "=r" (rflags));
 #ifdef PARAVIRT
   // guest sees virtual interrupt flag
-  rflags = pvcpu.vif ? rflags | FL_IF : rflags & ~FL_IF;
+  rflags = pvcpu.vif ? rflags | 0x200 : rflags & ~0x200; // FL_IF==0x200
 #endif
   return rflags;
 }

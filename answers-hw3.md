@@ -93,25 +93,31 @@ The reason `pvhandle` calls `yield` is because the guest is a user program and n
 
 > xv6 reads `IF` with `readrflags()` in `mycpu()`, `pushcli()`, `popcli()` and `sched()`. For each, say what would go wrong in the guest with the native version, as if the others had been fixed. Why does the same code work in the host kernel?
 
-**Answer:** (your answer)
+**Answer:** `popq` is a sensitive unpriveleged instruction, and so the guest would see host rflags instead of it's own virtual rflags.
+- `mycpu()`: The guest kernel would panic when observing the physical IF==1 insteaf of the virtual IF==0
+- `pushcli()`: The guest might set the wrong value for `mycpu()->intena` which would cause the matching `popcli` to call `sti()` when it should not
+- `popcli()`: The guest would panic if the physical IF==1, even when the vif==0.
+- `sched()`: The guest kernel would panic if physical interrupts are enabled but virtual interrupts are not
+
+In each of these cases, this is not a problem on the host, because the rflags read and written with `pushq` and `popq` are the same between the real hardware and the expected values.
 
 ### Question 3.2
 
 > `cli()` makes no hypercall. How and when does the hypervisor learn that the guest's interrupts are off? Suppose it delivered the timer interrupt anyway while the guest holds `ptable.lock` in `scheduler()`. What would the guest's timer handler do, and how would the guest fail?
 
-**Answer:** (your answer)
+**Answer:** The hypervisor uses the `pvcpu` in shared memory with the guest to observe the virtual interrupt flag. If the host interrupted the guest regardless during the CPU scheduler, `trap` would call `wakeup`, which would attempt to acquire the `&ptable.lock` that is already held by the interrupted `scheduler()` and deadlock the guest kernel.
 
 ### Question 3.3
 
 > Suppose `sti()` did not check `pvcpu.pending`. Which interrupts would wait, and for how long at most? Think of a disk request in Part 5: the device finishes it and raises IRQ 14 while the guest is inside `iderw()`, holding `disk.lock`. Which programs in the guest would get slower, and by how much per request?
 
-**Answer:** (your answer)
+**Answer:** Maskable interrupts would wait. The guest would wait until the next interrupt; the timer might wait up to `lapic[TICR] == 10000000` clock cycles (~10ms on 1GHz CPU); Programs with device I/O (keybopard input, terminal output, reading/writing files, etc) woudl get slower, by up to 1 timer period (~10ms) per request.
 
 ### Question 3.4
 
 > `MOV` from `CR2` is privileged, so `rcr2()` must change anyway. But suppose it were not: would the guest's page-fault handler read the right address from the real `CR2`? Think of what happens between the guest's fault and the moment its handler reads `CR2`, right after a `CR3` load emptied the shadows.
 
-**Answer:** (your answer)
+**Answer:** No, the host may have had a page fault during the VM exit, which would occur _after_ the guest's page fault set `CR2` but _before_ injecting the interrupt to the guest. This would cause the guest to see the incorrect value.
 
 ## Part 4: Traps and interrupts
 
