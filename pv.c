@@ -221,10 +221,74 @@ pvtrap(int vec, int haserr, uint64 err)
 {
   struct gatedesc g;
   uint64 f[6], rsp, rip;
-  int n;
 
-  /* HW3 Part 4: write this function; see HW3.md. */
-  return -1;
+  // 1. The gate. The guest’s IDT is at guest-virtual pv.idt (HC_LIDT); gate vec is the 16-byte
+  // struct gatedesc at pv.idt + vec * 16. Read it with pvcopy(). Return -1 if the guest has no IDT
+  // yet (pv.idt is 0), if the copy fails, or if the gate is not present (g.p).
+  if (
+      vec < 0 || vec >= 256                                             // vector out of bounds
+      || pv.idt == 0                                                    // guest has no IDT
+      || pvcopy(pv.idt + (uint64)vec * sizeof(g), &g, sizeof(g), 0) < 0 // memory copy fail
+      || !g.p                                                           // not present
+      || (g.type != STS_IG64 && g.type != STS_TG64)                     // wrong type
+  )
+    return -1;
+
+  // 2. The handler’s address is the gate’s three offset fields (Figure 7-8): off_15_0, off_31_16
+  // and off_63_32. Return -1 if it is at or above KERNBASE (the host’s): the next entry would IRETQ
+  // to it, and an IRETQ to a non-canonical address faults in the host kernel.
+  rip = ((uint64)g.off_63_32 << 32) | ((uint64)g.off_31_16 << 16) | g.off_15_0;
+  if (rip >= KERNBASE)
+    return -1;
+
+  // 3. The stack. From the guest’s user mode, the CPU switches to the stack in RSP0, which for the
+  // guest is pv.kstack (HC_SETKSTACK); from its kernel mode it stays on the current stack,
+  // pv.tf.rsp. Either way it aligns the stack to 16 bytes before it pushes (7.14.2).
+  if (!pv.user)
+    rsp = pv.tf.rsp;
+  else if (pv.kstack)
+    rsp = pv.kstack & ~0xFULL;
+  else
+    return -1;
+
+  // 4. The frame is what IRETQ pops, lowest address first (Figure 7-9): the error code if haserr is
+  // set, then rip, cs, rflags, rsp, ss of the interrupted code:
+  f[0] = haserr ? err : 0;
+  // rip and rsp: from pv.tf;
+  f[1] = pv.tf.rip;
+  f[4] = pv.tf.rsp;
+  // cs and ss: the guest’s selectors for the mode it was in. In user mode, (SEG_UCODE << 3) |
+  // DPL_USER and (SEG_UDATA << 3) | DPL_USER; in kernel mode, SEG_KCODE << 3 and SEG_KDATA << 3.
+  // Not pv.tf.cs: that is always ring 3, the guest’s real CS;
+  f[2] = pv.user ? (SEG_UCODE << 3) | DPL_USER : SEG_KCODE << 3;
+  f[5] = pv.user ? (SEG_UDATA << 3) | DPL_USER : SEG_KDATA << 3;
+  // rflags: pv.tf.rflags, with FL_IF replaced by the virtual interrupt flag (pvif() returns it).
+  f[3] = (pv.tf.rflags & ~FL_IF) | (pvif() ? FL_IF : 0);
+
+  // 5. Write the frame on the guest’s stack with pvcopy(), below the aligned rsp. If the copy
+  // fails, return -1 (the guest’s stack is not mapped; a CPU would raise a double fault).
+  rsp = (rsp - sizeof(f)) & ~0xFULL; // decrement & align stack pointer
+  if ((rsp < 0) || pvcopy(rsp, f, sizeof(f), 1) < 0)
+    return -1;
+
+  // 6. Switch the guest: its rsp is now the bottom of the frame, its rip the handler, and it is in
+  // kernel mode (pv.user = 0).
+  pv.tf.rip = rip;
+  pv.tf.rsp = rsp;
+  pv.tf.cs = (SEG_UCODE << 3) | DPL_USER;
+  pv.tf.ss = (SEG_UDATA << 3) | DPL_USER;
+  pv.tf.rflags |= FL_IF;
+  pv.user = 0;
+
+  // 7. The interrupt flag. An interrupt gate (g.type == STS_IG64) clears IF, a trap gate does not
+  // (7.8.1). Clear pv.vcpu->vif for an interrupt gate, if the guest has registered pvcpu (pv.vcpu
+  // is not 0).
+  if (pv.vcpu && (g.type == STS_IG64))
+    pv.vcpu->vif = 0;
+
+  // Count the trap (pv.ntrap++) and return 0.
+  pv.ntrap++;
+  return 0;
 }
 
 // HC_IRET: return from a trap, as IRETQ would. The guest's stack holds

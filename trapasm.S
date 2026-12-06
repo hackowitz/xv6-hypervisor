@@ -44,4 +44,13 @@ trapret:
   popq %r14
   popq %r15
   addq $16, %rsp  # trapno and errcode
+#ifdef PARAVIRT
+  # in ring 3, IRETQ cannot switch the guest to its user mode or change its
+  # interrupt flag; the host does it. The hypercall number takes rax, so
+  # rax goes on the frame first (pvapi.h).
+  pushq %rax
+  movq $HC_IRET, %rax
+  int $T_HCALL
+#else
   iretq
+#endif
