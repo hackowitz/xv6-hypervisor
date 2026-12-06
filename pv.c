@@ -330,7 +330,25 @@ pvintr(void)
 {
   int irq;
 
-  /* HW3 Part 4: write this function; see HW3.md. */
+  acquire(&pvlock);
+  if (pvif()) {
+    for (irq = (sizeof(pv.pending) * 8) - 1; irq >= 0; --irq)
+      if (pv.pending & (1ULL << irq)) {
+        // 1. Under pvlock: if the guest’s virtual interrupt flag is on (pvif()) and some line is
+        // pending, take the highest pending line and clear its bit.
+        pv.pending &= ~(1ULL << irq);
+        // 2. Still under the lock, tell the guest whether lines are still pending: pv.vcpu->pending
+        // = pv.pending != 0 (if pv.vcpu is not 0). That is the hint the guest’s sti() checks (Part
+        // 3).
+        pv.vcpu->pending = pv.pending != 0;
+        // 3. After the lock is released, deliver the line you took, if any, as vector T_IRQ0 + irq
+        // with pvtrap(), without an error code, and return pvtrap()’s result. Return 0 if there was
+        // nothing to deliver.
+        release(&pvlock);
+        return pvtrap(T_IRQ0 + irq, 0, 0);
+      }
+  }
+  release(&pvlock);
   return 0;
 }
 
