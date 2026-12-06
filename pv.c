@@ -297,9 +297,29 @@ static int
 pviret(void)
 {
   uint64 f[6];
-
-  /* HW3 Part 4: write this function; see HW3.md. */
-  return -1;
+  // 1. Read the frame: six words at the guest’s rsp, pv.tf.rsp, with pvcopy(): rax, rip, cs,
+  // rflags, rsp, ss. If the copy fails, return -1.
+  if (pvcopy(pv.tf.rsp, f, sizeof(f), 0) < 0)
+    return -1;
+  // 2. Check rip: return -1 if it is at or above KERNBASE, for the reason given in pvtrap().
+  if (f[1] >= KERNBASE)
+    return -1;
+  // 3. Restore the guest’s rax, rip and rsp from the frame. ss is not used.
+  pv.tf.rax = f[0];
+  pv.tf.rip = f[1];
+  pv.tf.rsp = f[4];
+  // 4. The mode comes from the frame’s cs: user mode if its low two bits are DPL_USER, kernel mode
+  // otherwise. The next entry then loads that mode’s shadow.
+  pv.user = (f[2] & DPL_USER) == DPL_USER ? 1 : 0;
+  // 5. The virtual interrupt flag comes from the frame’s FL_IF bit: set pv.vcpu->vif to 1 if it is
+  // set and 0 if not (if pv.vcpu is not 0).
+  if (pv.vcpu)
+    pv.vcpu->vif = (f[3] & FL_IF) ? 1 : 0;
+  // 6. The real RFLAGS keeps only the arithmetic and direction flags from the frame, FL_GUEST (CF,
+  // PF, AF, ZF, SF, DF, OF), and always has FL_IF: pv.tf.rflags = (f[3] & FL_GUEST) | FL_IF.
+  pv.tf.rflags = (f[3] & FL_GUEST) | FL_IF;
+  // 7. Return 0.
+  return 0;
 }
 
 // Deliver the highest pending interrupt, if the guest has interrupts
