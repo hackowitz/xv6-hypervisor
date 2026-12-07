@@ -329,7 +329,6 @@ static int
 pvintr(void)
 {
   int irq;
-
   acquire(&pvlock);
   if (pvif()) {
     for (irq = (sizeof(pv.pending) * 8) - 1; irq >= 0; --irq)

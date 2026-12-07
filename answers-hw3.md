@@ -125,25 +125,25 @@ In each of these cases, this is not a problem on the host, because the rflags re
 
 > `pviret()` keeps only the `FL_GUEST` bits of the guest's `rflags` and forces `FL_IF` on. Name two bits outside `FL_GUEST` that a guest could set if `pviret()` copied `rflags` unmasked, and what each would let it do to the host. Why must `IF` be forced on, rather than copied?
 
-**Answer:** (your answer)
+**Answer:** Bits 12-13 set the /O privilege level. If the host set the guest's virtual IOPL, the guest kernel could gain control of host hardawre. Bit 21 sets access to the `CPUID`. if the host did not mask this, the guest could access sensitive CPU information. IF myust be forced on because the guets must be interruptible by the host. If it were copied, the guest's virtual interruptability would be applied to the host hardware.
 
 ### Question 4.2
 
 > A program in the guest executes `int $0x82` with `rax` = 5 and `rdi` = the guest-physical address of a page table it built in its own memory. What does the hypervisor do, and what does the guest kernel print? Why is the error code 1042, and what would happen if `pvhcall()` served the hypercall instead?
 
-**Answer:** (your answer)
+**Answer:** `int $0x82` is a hypercall, and `rax==5` for `HC_LCR3`. The `if pv(user)` check in `pvhcall` calls `pvtrap` with a general protection fault and error code `T_HCALL * 8 + 2 == 0x412 == 1042`. If `pvhcall` served the hypercall as if by a guest supervisor, the guest user could gain control of all guest-physical memory.
 
 ### Question 4.3
 
 > `pvtrap()` builds the frame on `pv.kstack` for a trap from the guest's user mode, but on the current stack for a trap from its kernel mode. Describe what would go wrong if it always used `pv.kstack`, with a timer interrupt that arrives while the guest kernel runs a system call.
 
-**Answer:** (your answer)
+**Answer:** The stack frame at `pv.kstack` would already be in use by the system call handler, and would be clobbered by the timer interupt, causing stack corruption. So, if the guest is in kernel mode, the frame is added to the current stack in the kernel instead of the (potentialy) in-use address.
 
 ### Question 4.4
 
 > The hypervisor delivers interrupts only when it enters the guest. You type a key while the guest runs a program that loops in user mode without system calls. Which exit lets the guest see the key, and what is the longest it can take? Why is there no such delay for the disk interrupt that `runpv` raises in Part 5?
 
-**Answer:** (your answer)
+**Answer:** `pvhandle` returns 0 on device interrups - except timers, which fire every ~10ms. I'm not sure about the disk interrupt - but I'll check it when I do part 5.
 
 ## Part 5: A virtio disk
 
