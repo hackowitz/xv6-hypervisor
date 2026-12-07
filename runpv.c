@@ -110,8 +110,48 @@ notify(void)
   struct virtq_used_elem e;
   ushort aidx, head;
 
-  /* HW3 Part 5: write this function; see HW3.md. */
-  die("notify: not written");
+  // 1. Check the device's state. The driver must have finished the setup (VIRTIO_STATUS_DRIVER_OK
+  // in dev.status, dev.qready set), and the queue size must be a power of 2 between 1 and VIRTQ_MAX
+  // (a split queue's size is a power of 2, spec 2.7). Otherwise die().
+  if (!(dev.status & VIRTIO_STATUS_DRIVER_OK) || !dev.qready || dev.qnum == 0 ||
+      dev.qnum > VIRTQ_MAX || (dev.qnum & (dev.qnum - 1)))
+    die("virtio: bad queue state");
+
+  // 2. Read the available ring's idx: 2 bytes at guest-physical dev.avail + VIRTQ_AVAIL_IDX
+  gread(dev.avail + VIRTQ_AVAIL_IDX, &aidx, sizeof(aidx));
+
+  // 3. Check it: the driver cannot have added more than a queue's worth of entries that we have not
+  // taken. In 16-bit arithmetic: if (ushort)(aidx - dev.lastavail) > dev.qnum, die().
+  if ((ushort)(aidx - dev.lastavail) > dev.qnum)
+    die("virtio: available ring overrun");
+
+  // 4. If there is nothing new (aidx == dev.lastavail), return without an interrupt.
+  if (aidx == dev.lastavail)
+    return;
+
+  // 5. For each new entry, while dev.lastavail != aidx:
+  while (dev.lastavail != aidx) {
+    // read the head of the chain
+    gread(dev.avail + VIRTQ_AVAIL_RING + 2 * (dev.lastavail % dev.qnum), &head, sizeof(head));
+    // do the request: dorequest(head) returns the number of bytes it wrote into the chain's
+    // buffers;
+    e.id = head;
+    e.len = dorequest(head);
+    // - write the used element {head, len} (8 bytes)
+    gwrite(dev.used + VIRTQ_USED_RING + 8 * (dev.usedidx % dev.qnum), &e, sizeof(e));
+    // - increment dev.usedidx and dev.lastavail.
+    dev.usedidx++;
+    dev.lastavail++;
+  }
+
+  // 6. Publish: write dev.usedidx (2 bytes) at dev.used + VIRTQ_USED_IDX, after all the entries.
+  gwrite(dev.used + VIRTQ_USED_IDX, &dev.usedidx, sizeof(dev.usedidx));
+
+  // 7. Interrupt: set VIRTIO_INT_USED in dev.isr, and raise the guest's IRQ 14 with
+  // pvinject(IRQ_IDE); die() if it fails.
+  dev.isr |= VIRTIO_INT_USED;
+  if (pvinject(IRQ_IDE) < 0)
+    die("virtio: cannot inject disk interrupt");
 }
 
 /*
