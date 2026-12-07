@@ -243,5 +243,32 @@ ideintr(void)
   struct buf *b;
   int id;
 
-  /* HW3 Part 5: write this function; see HW3.md. */
+  // 1. Acquire disk.lock.
+  acquire(&disk.lock);
+  // 2. Acknowledge the interrupt: read VIRTIO_MMIO_INTERRUPT_STATUS and write the value you read to
+  // VIRTIO_MMIO_INTERRUPT_ACK. The device then raises the interrupt again for requests it finishes
+  // later.
+  viowrite(VIRTIO_MMIO_INTERRUPT_ACK, vioread(VIRTIO_MMIO_INTERRUPT_STATUS));
+  // 3. Take every new used entry: while disk.usedidx is not disk.used.idx, read the entry at
+  // disk.used.ring[disk.usedidx % NUM] (with __sync_synchronize() before, since the device wrote
+  // the entry before its index). Its id is the head of a chain you made in iderw(): disk.info[id]
+  // has the buffer and the status byte.
+  while (disk.usedidx != disk.used.idx) {
+    __sync_synchronize();
+    id = disk.used.ring[disk.usedidx % NUM].id;
+    if (id >= NUM || disk.info[id].b == 0)
+      panic("virtio ideintr: invalid request id");
+    // - Panic if the status is not VIRTIO_BLK_S_OK.
+    if (disk.info[id].status != VIRTIO_BLK_S_OK)
+      panic("virtio ideintr: status is not VIRTIO_BLK_S_OK");
+    // - Set B_VALID and clear B_DIRTY in the buffer, and wakeup() it.
+    b = disk.info[id].b;
+    b->flags |= B_VALID;
+    b->flags &= ~B_DIRTY;
+    wakeup(b);
+    // - Increment disk.usedidx.
+    disk.usedidx++;
+  }
+  // 4. Release disk.lock.
+  release(&disk.lock);
 }
