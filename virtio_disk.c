@@ -28,6 +28,7 @@
 #include "sleeplock.h"
 #include "fs.h"
 #include "buf.h"
+#include "pvapi.h"
 #include "virtio.h"
 
 #define NUM VIRTQ_MAX   // descriptors in our queue
@@ -171,8 +172,68 @@ iderw(struct buf *b)
 {
   int idx[3], write;
   struct virtio_blk_req *req;
+  // 1. Check the request as ide.c does: panic if b->lock is not held (holdingsleep()), if there is
+  // nothing to do (B_VALID set and B_DIRTY clear), or if b->dev is not ROOTDEV (the guest has one
+  // disk).
+  if (!holdingsleep(&b->lock))
+    panic("virtio iderw: buf not locked");
+  if ((b->flags & (B_VALID | B_DIRTY)) == B_VALID)
+    panic("virtio iderw: nothing to do");
+  if (b->dev != ROOTDEV)
+    panic("virtio iderw: ide ROOTDEV not present");
 
-  /* HW3 Part 5: write this function; see HW3.md. */
+  // 2. Take three descriptors. Acquire disk.lock. alloc3(idx) takes three free descriptors and
+  // returns 0, or returns -1 if fewer than three are free: then sleep on &disk.free[0] (free3()
+  // wakes that channel) and try again.
+  acquire(&disk.lock);
+  while (alloc3(idx) < 0)
+    sleep(&disk.free[0], &disk.lock);
+
+  // 3. Fill in the header in disk.info[idx[0]].req: the type (VIRTIO_BLK_T_OUT if the buffer is
+  // dirty, VIRTIO_BLK_T_IN otherwise), reserved 0, and the sector, b->blockno * (BSIZE / 512).
+  // Remember the buffer in disk.info[idx[0]].b, and set the status byte, disk.info[idx[0]].status,
+  // to 0xff: the device writes 0 on success, so a request it never finished is not mistaken for one
+  // that succeeded.
+  write = (b->flags & B_DIRTY) != 0;
+  req = &disk.info[idx[0]].req;
+  req->type = write ? VIRTIO_BLK_T_OUT : VIRTIO_BLK_T_IN;
+  req->reserved = 0;
+  req->sector = (uint64)b->blockno * (BSIZE / 512);
+  disk.info[idx[0]].b = b;
+  disk.info[idx[0]].status = 0xff;
+
+  // 4. Chain the three descriptors with setdesc(i, addr, len, flags, next), all addresses
+  // guest-physical (V2P()):
+  // - idx[0]: the header, sizeof(struct virtio_blk_req) bytes, the device reads it, NEXT is idx[1];
+  setdesc(idx[0], V2P(req), sizeof(*req), VIRTQ_DESC_F_NEXT, idx[1]);
+  // - idx[1]: b->data, BSIZE bytes, NEXT is idx[2]; for a read, also VIRTQ_DESC_F_WRITE: the device
+  // writes the buffer;
+  setdesc(
+      idx[1], V2P(b->data), BSIZE, VIRTQ_DESC_F_NEXT | (write ? 0 : VIRTQ_DESC_F_WRITE), idx[2]
+  );
+  // - idx[2]: the status byte, 1 byte, VIRTQ_DESC_F_WRITE, no NEXT.
+  setdesc(idx[2], V2P(&disk.info[idx[0]].status), 1, VIRTQ_DESC_F_WRITE, 0);
+
+  // 5. Offer the chain: put idx[0] in the next slot of the available ring,
+  // disk.avail.ring[disk.avail.idx % NUM], then increment disk.avail.idx, with __sync_synchronize()
+  // before and after the increment. Then notify the device: viowrite(VIRTIO_MMIO_QUEUE_NOTIFY, 0)
+  // (queue 0).
+  disk.avail.ring[disk.avail.idx % NUM] = idx[0];
+  __sync_synchronize();
+  disk.avail.idx++;
+  __sync_synchronize();
+  viowrite(VIRTIO_MMIO_QUEUE_NOTIFY, 0);
+
+  // 6. Wait: sleep on b (with disk.lock) until B_VALID is set and B_DIRTY is clear. ideintr() sets
+  // the flags and wakes you.
+  while ((b->flags & (B_VALID | B_DIRTY)) != B_VALID)
+    sleep(b, &disk.lock);
+
+  // 7. Clean up: clear disk.info[idx[0]].b, give the descriptors back with free3(idx), and release
+  // disk.lock.
+  disk.info[idx[0]].b = 0;
+  free3(idx);
+  release(&disk.lock);
 }
 
 // Interrupt handler: finish the requests the device has returned.
