@@ -95,31 +95,60 @@ dorequest(uint head)
   int i;
 
   // 1. Read the chain. xv6’s driver always makes chains of three. Follow the chain from head: for
-  // each of the three descriptors, check that its index is below dev.qnum (die() otherwise), copy
-  // it from dev.desc + idx * 16 into d[i] with gread(), and for the first two, check that
-  // VIRTQ_DESC_F_NEXT is set (die() otherwise) and follow next.
+  // each of the three descriptors:
+  for (idx = head, i = 0; i < 3; i++) {
+    // check that its index is below dev.qnum (die() otherwise)
+    if (idx >= dev.qnum)
+      die("virtio: descriptor index out of range");
+    // copy it from dev.desc + idx * 16 into d[i] with gread()
+    gread(dev.desc + (uint64)idx * sizeof(struct virtq_desc), &d[i], sizeof(d[i]));
+    // and for the first two, check that VIRTQ_DESC_F_NEXT is set (die() otherwise) and follow next.
+    if (i < 2) {
+      if (!(d[i].flags & VIRTQ_DESC_F_NEXT))
+        die("virtio: short descriptor chain");
+      idx = d[i].next;
+    }
+  }
 
-  // 2. Check the shape. die() unless: the last descriptor has no NEXT; the header (d[0]) is exactly
-  // sizeof(struct virtio_blk_req) bytes and not device-writable; the status buffer (d[2]) is
-  // exactly 1 byte and device-writable.
+  // 2. Check the shape. die() unless:
+  if (
+      // the last descriptor has no NEXT;
+      (d[2].flags & VIRTQ_DESC_F_NEXT) ||
+      // the header (d[0]) is exactly sizeof(struct virtio_blk_req) bytes and not device-writable;
+      d[0].len != sizeof(struct virtio_blk_req) || (d[0].flags & VIRTQ_DESC_F_WRITE) ||
+      // the status buffer (d[2]) is exactly 1 byte and device-writable.
+      d[2].len != 1 || !(d[2].flags & VIRTQ_DESC_F_WRITE)
+  )
+    die("virtio: malformed block request");
 
   // 3. Read the header from d[0].addr.
+  gread(d[0].addr, &req, sizeof(req));
 
   // 4. Do the request. Let n be the data length, d[1].len, and start with status VIRTIO_BLK_S_OK:
-  //  - if n is not a multiple of 512, or the sectors req.sector to req.sector + n/512 are not all
-  //  on the disk: VIRTIO_BLK_S_IOERR;
-  //  - a read (VIRTIO_BLK_T_IN) whose data descriptor is device-writable: copy n bytes from the
-  //  disk image at req.sector * 512 into the guest at d[1].addr;
-  //  - a write (VIRTIO_BLK_T_OUT) whose data descriptor is not device-writable: copy n bytes from
-  //  the guest into the disk image;
-  //  - anything else: VIRTIO_BLK_S_UNSUPP.
+  n = d[1].len;
+  status = VIRTIO_BLK_S_OK;
+  // if n is not a multiple of 512, or the sectors req.sector to req.sector + n/512 are not all on
+  // the disk: VIRTIO_BLK_S_IOERR;
+  if (n % 512 != 0 || req.sector > nsectors || (uint64)(n / 512) > nsectors - req.sector)
+    status = VIRTIO_BLK_S_IOERR;
+  // a read (VIRTIO_BLK_T_IN) whose data descriptor is device-writable: copy n bytes from the disk
+  // image at req.sector * 512 into the guest at d[1].addr;
+  else if (req.type == VIRTIO_BLK_T_IN && (d[1].flags & VIRTQ_DESC_F_WRITE))
+    gwrite(d[1].addr, disk + req.sector * 512, n);
+  // a write (VIRTIO_BLK_T_OUT) whose data descriptor is not device-writable: copy n bytes from the
+  // guest into the disk image;
+  else if (req.type == VIRTIO_BLK_T_OUT && !(d[1].flags & VIRTQ_DESC_F_WRITE))
+    gread(d[1].addr, disk + req.sector * 512, n);
+  // anything else: VIRTIO_BLK_S_UNSUPP.
+  else
+    status = VIRTIO_BLK_S_UNSUPP;
 
   // 5. Write the status byte to d[2].addr.
+  gwrite(d[2].addr, &status, sizeof(status));
 
   // 6. Return the number of bytes written into the chain (the used element’s len, spec 2.7.8): n +
   // 1 for a successful read (the data and the status), 1 otherwise.
-
-  return 0;
+  return status == VIRTIO_BLK_S_OK && req.type == VIRTIO_BLK_T_IN ? n + 1 : 1;
 }
 
 /*
