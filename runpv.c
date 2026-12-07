@@ -94,8 +94,31 @@ dorequest(uint head)
   uchar status;
   int i;
 
-  /* HW3 Part 5: write this function; see HW3.md. */
-  die("dorequest: not written");
+  // 1. Read the chain. xv6’s driver always makes chains of three. Follow the chain from head: for
+  // each of the three descriptors, check that its index is below dev.qnum (die() otherwise), copy
+  // it from dev.desc + idx * 16 into d[i] with gread(), and for the first two, check that
+  // VIRTQ_DESC_F_NEXT is set (die() otherwise) and follow next.
+
+  // 2. Check the shape. die() unless: the last descriptor has no NEXT; the header (d[0]) is exactly
+  // sizeof(struct virtio_blk_req) bytes and not device-writable; the status buffer (d[2]) is
+  // exactly 1 byte and device-writable.
+
+  // 3. Read the header from d[0].addr.
+
+  // 4. Do the request. Let n be the data length, d[1].len, and start with status VIRTIO_BLK_S_OK:
+  //  - if n is not a multiple of 512, or the sectors req.sector to req.sector + n/512 are not all
+  //  on the disk: VIRTIO_BLK_S_IOERR;
+  //  - a read (VIRTIO_BLK_T_IN) whose data descriptor is device-writable: copy n bytes from the
+  //  disk image at req.sector * 512 into the guest at d[1].addr;
+  //  - a write (VIRTIO_BLK_T_OUT) whose data descriptor is not device-writable: copy n bytes from
+  //  the guest into the disk image;
+  //  - anything else: VIRTIO_BLK_S_UNSUPP.
+
+  // 5. Write the status byte to d[2].addr.
+
+  // 6. Return the number of bytes written into the chain (the used element’s len, spec 2.7.8): n +
+  // 1 for a successful read (the data and the status), 1 otherwise.
+
   return 0;
 }
 
