@@ -221,6 +221,7 @@ pvtrap(int vec, int haserr, uint64 err)
 {
   struct gatedesc g;
   uint64 f[6], rsp, rip;
+  int first, n;
 
   // 1. The gate. The guest’s IDT is at guest-virtual pv.idt (HC_LIDT); gate vec is the 16-byte
   // struct gatedesc at pv.idt + vec * 16. Read it with pvcopy(). Return -1 if the guest has no IDT
@@ -253,22 +254,24 @@ pvtrap(int vec, int haserr, uint64 err)
 
   // 4. The frame is what IRETQ pops, lowest address first (Figure 7-9): the error code if haserr is
   // set, then rip, cs, rflags, rsp, ss of the interrupted code:
-  f[0] = haserr ? err : 0;
-  // rip and rsp: from pv.tf;
-  f[1] = pv.tf.rip;
-  f[4] = pv.tf.rsp;
+  first = haserr ? 1 : 0;
+  n = haserr ? 6 : 5;
+  if (haserr)
+    f[0] = err;
+  f[first] = pv.tf.rip;
+  f[first + 3] = pv.tf.rsp;
   // cs and ss: the guest’s selectors for the mode it was in. In user mode, (SEG_UCODE << 3) |
   // DPL_USER and (SEG_UDATA << 3) | DPL_USER; in kernel mode, SEG_KCODE << 3 and SEG_KDATA << 3.
   // Not pv.tf.cs: that is always ring 3, the guest’s real CS;
-  f[2] = pv.user ? (SEG_UCODE << 3) | DPL_USER : SEG_KCODE << 3;
-  f[5] = pv.user ? (SEG_UDATA << 3) | DPL_USER : SEG_KDATA << 3;
+  f[first + 1] = pv.user ? (SEG_UCODE << 3) | DPL_USER : SEG_KCODE << 3;
+  f[first + 4] = pv.user ? (SEG_UDATA << 3) | DPL_USER : SEG_KDATA << 3;
   // rflags: pv.tf.rflags, with FL_IF replaced by the virtual interrupt flag (pvif() returns it).
-  f[3] = (pv.tf.rflags & ~FL_IF) | (pvif() ? FL_IF : 0);
+  f[first + 2] = (pv.tf.rflags & ~FL_IF) | (pvif() ? FL_IF : 0);
 
   // 5. Write the frame on the guest’s stack with pvcopy(), below the aligned rsp. If the copy
   // fails, return -1 (the guest’s stack is not mapped; a CPU would raise a double fault).
-  rsp = (rsp - sizeof(f)) & ~0xFULL; // decrement & align stack pointer
-  if ((rsp < 0) || pvcopy(rsp, f, sizeof(f), 1) < 0)
+  rsp = (rsp - n * sizeof(uint64)) & ~0xFULL; // decrement & align stack pointer
+  if ((rsp < 0) || pvcopy(rsp, f, n * sizeof(uint64), 1) < 0)
     return -1;
 
   // 6. Switch the guest: its rsp is now the bottom of the frame, its rip the handler, and it is in

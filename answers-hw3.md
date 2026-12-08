@@ -5,9 +5,9 @@ answers stay in answers.md and answers-hw2.md). Replace each
 `(your answer)` with two or three sentences. Keep the question numbers
 (part.question), and do not delete the questions.
 
-- **Name:**
-- **Machine and environment you tested on** (QEMU with or without KVM, or Bochs):
-- **How far did you get?** (for example "the guest boots to a shell", or "stuck in part 4"):
+- **Name:** Noah Jackowitz
+- **Machine and environment you tested on** (QEMU with or without KVM, or Bochs): QEMU/KVM on x86 linux
+- **How far did you get?** (for example "the guest boots to a shell", or "stuck in part 4"): The guest boots and all test pass (after needing some help from Codex in part 4)
 
 
 ## Part 1: A guest in ring 3
@@ -143,7 +143,7 @@ In each of these cases, this is not a problem on the host, because the rflags re
 
 > The hypervisor delivers interrupts only when it enters the guest. You type a key while the guest runs a program that loops in user mode without system calls. Which exit lets the guest see the key, and what is the longest it can take? Why is there no such delay for the disk interrupt that `runpv` raises in Part 5?
 
-**Answer:** `pvhandle` returns 0 on device interrups - except timers, which fire every ~10ms. I'm not sure about the disk interrupt - but I'll check it when I do part 5.
+**Answer:** `pvhandle` returns 0 on device interrups - except timers, which fire every ~10ms. `notify()` in runpv injects interrupt 14 into the guest, so the interrupt occurs when the driver says - not when the guest triggers it.
 
 ## Part 5: A virtio disk
 
@@ -151,28 +151,28 @@ In each of these cases, this is not a problem on the host, because the rflags re
 
 > Count the exits for one 512-byte block in HW2 (xv6's IDE driver, `idestart()` and `ideintr()`, against `runxv6`) and in HW3. Then use the stats line above: what fraction of all exits went to `runpv`, and what was most of the rest?
 
-**Answer:** (your answer)
+**Answer:** I'm not sure how to interpret the question. From reading the source, there are about 13 `inb` and `outb` instructions used by `idestart` and `ideintr`, which would all be VM exits for a virtual device. The virtio `ideintr` makes only 2 hypercalls. About 1% of the exits went to runpv, and most of the rest were either host interrupts or were guest interrupts that were delivered directly back to the guest without exiting to user space.
 
 ### Question 5.2
 
 > `dorequest()` copies each descriptor out of guest memory once. Suppose a device ran on another CPU while the guest kept running, and it read `d[1].len` from guest memory once for the range check and once more for the copy. Describe how a malicious guest kernel would use that to make the device write outside the disk image. Why is our `runpv` safe from it even if it read twice?
 
-**Answer:** (your answer)
+**Answer:** Since the guest can write the shared memory, it could change the request size after the host validates it but before the write happens. This could be used to read and write unauthorized memory. Our implementation is safe because the guest is stopped during the vm exit.
 
 ### Question 5.3
 
 > A bug in `dorequest()` (say, no range check) lets the guest write anywhere in `runpv`'s memory. What is the worst the guest can do to the host then, and which check in the kernel stops it there? Compare with a device model that runs inside the host kernel, as KVM's `vhost` drivers do: what would the same bug allow, and why do hypervisors accept that risk?
 
-**Answer:** (your answer)
+**Answer:** The host kernel checks the VM process is owned by the `runpv` process, and `dorequest` runs in the user-level `runpv` process, so a bug in `dorequest` would not compromize the host kernel. Guest memory accesses are checked against the host's `KERNBASE` to the same end. If the driver ran inside the host kernel, a big in the driver could gain superviser control of the host.
 
 ### Question 5.4
 
 > `iderw()` writes the available ring entry, then increments `avail.idx`, with barriers. Our device runs only while the guest is stopped. Would the driver still work without the barriers, or with the two stores swapped? Describe a device for which it would not, and what it would do wrong.
 
-**Answer:** (your answer)
+**Answer:** Without the barriers, the compiler might move the memory write to _after_ notifying the guest. If the guest were still running on another CPU, this could cause it to read the wrong index after being notified, so we need the synchronize. Since this is not the case, I think it would be safe here. If the stores were swapped, it would probably still work fine.
 
 ### Question 5.5
 
 > When `viowrite(VIRTIO_MMIO_QUEUE_NOTIFY, 0)` returns, our device has already finished the request. Could `iderw()` read the used ring right then, and skip the interrupt and its two exits? What would the driver then assume about the device, and which real devices would break it?
 
-**Answer:** (your answer)
+**Answer:** No, an asynchronous device might still be working. This might break for a network card or similar.
