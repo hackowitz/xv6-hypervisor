@@ -1,5 +1,6 @@
 // t3: tests the numbering of the PID namespace. Prints a line per
-// check, then "t3: PASS", or stops at the first "t3: FAIL".
+// check, then "t3: PASS", or stops at the first "t3: FAIL". Run it in
+// the host's PID namespace: the nesting check counts levels from there.
 
 #include "types.h"
 #include "user.h"
