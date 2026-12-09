@@ -6,6 +6,7 @@
 #include "x86.h"
 #include "proc.h"
 #include "spinlock.h"
+#include "ns.h"
 
 struct {
   struct spinlock lock;
@@ -14,16 +15,53 @@ struct {
 
 static struct proc *initproc;
 
+// A UTS namespace holds a hostname. fork shares the parent's, and
+// unshare gives the caller a copy. ref counts the processes that point
+// to a slot; 0 marks a free slot. nslock protects ref and name.
+struct utsns {
+  int ref;
+  char name[HOSTNAMESZ];
+};
+
+// A PID namespace numbers the processes in it and in the namespaces
+// nested in it: a process has a pid at each level, from 0 (the host's)
+// to its own. The first process in a namespace, pid 1, is its init: it
+// adopts the namespace's orphans, and the namespace ends when it exits.
+// ref counts the processes (pidns and pidns_kids) and the nested
+// namespaces that point to a slot; 0 marks a free slot. nslock
+// protects ref; ptable.lock protects nextpid and reaper.
+struct pidns {
+  int ref;
+  int level;                  // 0: the host's
+  struct pidns *parent;       // one level up; 0 for the host's
+  int nextpid;
+  struct proc *reaper;        // pid 1, the init; 0 once it has exited
+};
+
+static struct spinlock nslock;
+static struct utsns utsns[NUTS];
+static struct pidns pidns[NPIDNS];
+
 int nextpid = 1;
 extern void forkret(void);
 extern void trapret(void);
 
 static void wakeup1(void *chan);
 
+// The namespace functions of Parts 1, 3 and 4.
+static int unshareuts(void);
+static int unsharepid(void);
+static int allocpids(struct proc *p, struct pidns *ns);
+static int nested(struct pidns *a, struct pidns *ns);
+static void pidnsput(struct pidns *ns);
+static struct proc *reaperof(struct pidns *ns);
+static void killall(struct pidns *ns);
+
 void
 pinit(void)
 {
   initlock(&ptable.lock, "ptable");
+  initlock(&nslock, "ns");
 }
 
 // Must be called with interrupts disabled
@@ -217,6 +255,127 @@ fork(void)
   release(&ptable.lock);
 
   return pid;
+}
+
+// Set the hostname of the caller's UTS namespace. Every process in
+// the namespace sees the new name.
+int
+sethostname(char *name)
+{
+  struct proc *curproc = myproc();
+  char buf[HOSTNAMESZ];
+
+  /* HW4 Part 1: write this function; see HW4.md. */
+  return -1;
+}
+
+// Copy the hostname of the caller's UTS namespace to buf, at most n
+// bytes with the final 0.
+int
+gethostname(char *buf, int n)
+{
+  struct proc *curproc = myproc();
+  char name[HOSTNAMESZ];
+
+  /* HW4 Part 1: write this function; see HW4.md. */
+  return -1;
+}
+
+// Move the caller to new namespaces, given by flags. If a later flag
+// fails, the earlier ones stay done.
+int
+unshare(int flags)
+{
+  if(flags & ~(CLONE_NEWUTS|CLONE_NEWPID))
+    return -1;
+  if((flags & CLONE_NEWUTS) && unshareuts() < 0)
+    return -1;
+  if((flags & CLONE_NEWPID) && unsharepid() < 0)
+    return -1;
+  return 0;
+}
+
+// Move the caller to a new UTS namespace that starts as a copy of its
+// current one. On failure, the caller stays where it was.
+static int
+unshareuts(void)
+{
+  struct proc *curproc = myproc();
+  struct utsns *ns;
+
+  /* HW4 Part 1: write this function; see HW4.md. */
+  return -1;
+}
+
+// Put the caller's future children in a new PID namespace, nested in
+// the caller's; the first becomes pid 1 there. The caller keeps its own
+// namespace and pid. Fails if the caller did this before, or at the
+// deepest level.
+static int
+unsharepid(void)
+{
+  struct proc *curproc = myproc();
+  struct pidns *ns, *parent = curproc->pidns;
+
+  /* HW4 Part 3: write this function; see HW4.md. */
+  return -1;
+}
+
+// Give p a pid in ns and in every namespace above it, and make ns its
+// namespace. Fails once ns's init has exited: the namespace takes no
+// new processes. Called with ptable.lock held.
+static int
+allocpids(struct proc *p, struct pidns *ns)
+{
+  struct pidns *q;
+
+  /* HW4 Part 3: write this function; see HW4.md. */
+  return -1;
+}
+
+// Is namespace a ns itself, or nested in ns?
+static int
+nested(struct pidns *a, struct pidns *ns)
+{
+  /* HW4 Part 3: write this function; see HW4.md. */
+  return 0;
+}
+
+// Return p's pid as seen from ns, or 0 if ns cannot see p: p must live
+// in ns or in a namespace nested in it.
+int
+pidin(struct proc *p, struct pidns *ns)
+{
+  /* HW4 Part 3: write this function; see HW4.md. */
+  return 0;
+}
+
+// Drop a reference to ns. A namespace no longer used drops its
+// reference to its parent.
+static void
+pidnsput(struct pidns *ns)
+{
+  /* HW4 Part 3: write this function; see HW4.md. */
+}
+
+// The init that adopts the orphans of a process in ns: ns's own, or,
+// once it has exited, the first one above that still runs. The host's
+// init never exits. Called with ptable.lock held.
+static struct proc*
+reaperof(struct pidns *ns)
+{
+  /* HW4 Part 4: write this function; see HW4.md. */
+  return initproc;
+}
+
+// ns's init is exiting: kill every process in ns and in the namespaces
+// nested in it, and take no new ones. Called with ptable.lock held.
+static void
+killall(struct pidns *ns)
+{
+  struct proc *p;
+
+  /* HW4 Part 4: write this function; see HW4.md. */
 }
 
 // Exit the current process.  Does not return.
@@ -511,6 +670,8 @@ procdump(void)
   };
   int i;
   struct proc *p;
+  struct utsns *ns;
+  struct pidns *pns;
   char *state;
   uint64 pc[10];
 
@@ -522,6 +683,11 @@ procdump(void)
     else
       state = "???";
     cprintf("%d %s %s", p->pid, state, p->name);
+    if(p->uts)
+      cprintf(" uts%d", (int)(p->uts - utsns));
+    if(p->pidns && p->pidns->level > 0)
+      cprintf(" pid %d in pidns%d", p->pids[p->pidns->level],
+              (int)(p->pidns - pidns));
     if(p->state == SLEEPING){
       getcallerpcs((uint64*)p->context->rbp, pc);
       for(i=0; i<10 && pc[i] != 0; i++)
@@ -529,4 +695,11 @@ procdump(void)
     }
     cprintf("\n");
   }
+  for(ns = utsns; ns < &utsns[NUTS]; ns++)
+    if(ns->ref > 0)
+      cprintf("uts%d: ref %d, %s\n", (int)(ns - utsns), ns->ref, ns->name);
+  for(pns = pidns; pns < &pidns[NPIDNS]; pns++)
+    if(pns->ref > 0)
+      cprintf("pidns%d: ref %d, level %d, nextpid %d\n", (int)(pns - pidns),
+              pns->ref, pns->level, pns->nextpid);
 }

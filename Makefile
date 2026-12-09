@@ -77,7 +77,13 @@ CFLAGS = -fno-pic -static -fno-builtin -fno-strict-aliasing -Og -Wno-infinite-re
 # This flag disables default optimizations or features that are enabled by default.
 # In particular, it disables SIMD optimizations. Cleaner than:
 # CFLAGS += -mno-mmx -mno-sse -mno-sse2 -mno-sse3 -mno-ssse3 -mno-sse4 -mno-sse4a -mno-sse4.1 -mno-sse4.2 -mfpmath=387
-CFLAGS += -mno-default
+# No SSE, MMX or x87 code: xv6 does not enable SSE (CR4.OSFXSR), so an
+# SSE instruction is an invalid opcode (trap 6). -mno-default alone does
+# not prevent it: gcc 11 copies 16-byte structs with movdqa.
+CFLAGS += -mno-default -mgeneral-regs-only
+# HW4: the starter's stubs leave variables and helper functions unused
+# until you write them, so these warnings are off.
+CFLAGS += -Wno-unused-variable -Wno-unused-but-set-variable -Wno-unused-function
 CFLAGS += $(shell $(CC) -fno-stack-protector -E -x c /dev/null >/dev/null 2>&1 && echo -fno-stack-protector)
 ASFLAGS = -gdwarf-2 -Wa,-divide
 # LDFLAGS := --no-warn-rwx-segments
@@ -159,7 +165,7 @@ _forktest: forktest.o $(ULIB)
 	$(LD) $(LDFLAGS) -N -e main -Ttext 0 -o _forktest forktest.o ulib.o usys.o
 	$(OBJDUMP) -S _forktest > forktest.asm
 
-mkfs: mkfs.c fs.h
+mkfs: mkfs.c fs.h param.h
 	gcc -Werror -Wall -o mkfs mkfs.c
 
 # Prevent deletion of intermediate files, e.g. cat.o, after first build, so
@@ -170,17 +176,25 @@ mkfs: mkfs.c fs.h
 
 UPROGS=\
 	_cat\
+	_chroot\
 	_echo\
 	_forktest\
 	_grep\
+	_hostname\
 	_init\
 	_kill\
 	_ln\
 	_ls\
 	_mkdir\
+	_mkimage\
 	_rm\
 	_sh\
 	_stressfs\
+	_t1\
+	_t2\
+	_t3\
+	_t4\
+	_unshare\
 	_usertests1\
 	_usertests2\
 	_wc\

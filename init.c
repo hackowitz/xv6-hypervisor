@@ -31,7 +31,9 @@ main(void)
       printf(1, "init: exec sh failed\n");
       exit();
     }
+    // Reap orphans quietly: with PID namespaces (HW4), init also adopts
+    // the processes of a namespace whose own init has exited.
     while((wpid=wait()) >= 0 && wpid != pid)
-      printf(1, "zombie!\n");
+      ;
   }
 }

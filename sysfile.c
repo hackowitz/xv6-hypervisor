@@ -393,6 +393,19 @@ sys_chdir(void)
   return 0;
 }
 
+// Make path the root directory, and the working directory too, so
+// that no working directory is ever outside the root.
+uint64
+sys_chroot(void)
+{
+  char *path;
+  struct inode *ip;
+  struct proc *curproc = myproc();
+
+  /* HW4 Part 2: write this function; see HW4.md. */
+  return -1;
+}
+
 uint64
 sys_exec(void)
 {

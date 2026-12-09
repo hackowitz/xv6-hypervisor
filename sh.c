@@ -3,6 +3,7 @@
 #include "types.h"
 #include "user.h"
 #include "fcntl.h"
+#include "ns.h"
 
 // Parsed command representation
 #define EXEC  1
@@ -133,7 +134,12 @@ runcmd(struct cmd *cmd)
 int
 getcmd(char *buf, int nbuf)
 {
-  printf(2, "$ ");
+  char host[HOSTNAMESZ];
+
+  if(gethostname(host, sizeof(host)) < 0)   // no hostname support yet
+    printf(2, "$ ");
+  else
+    printf(2, "%s$ ", host);
   memset(buf, 0, nbuf);
   gets(buf, nbuf);
   if(buf[0] == 0) // EOF

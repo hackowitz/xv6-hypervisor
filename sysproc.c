@@ -89,3 +89,34 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+uint64
+sys_sethostname(void)
+{
+  char *name;
+
+  if(argstr(0, &name) < 0)
+    return -1;
+  return sethostname(name);
+}
+
+uint64
+sys_gethostname(void)
+{
+  char *buf;
+  int n;
+
+  if(argint(1, &n) < 0 || n <= 0 || argptr(0, &buf, n) < 0)
+    return -1;
+  return gethostname(buf, n);
+}
+
+uint64
+sys_unshare(void)
+{
+  int flags;
+
+  if(argint(0, &flags) < 0)
+    return -1;
+  return unshare(flags);
+}

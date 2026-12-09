@@ -23,6 +23,10 @@ int getpid(void);
 char* sbrk(int);
 int sleep(int);
 int uptime(void);
+int sethostname(char*);
+int gethostname(char*, int);
+int unshare(int);
+int chroot(char*);
 
 // ulib.c
 int stat(const char*, struct stat*);

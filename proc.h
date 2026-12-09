@@ -50,6 +50,11 @@ struct proc {
   int killed;                  // If non-zero, have been killed
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
+  struct inode *root;          // Root directory: "/" and ".." stop here
+  struct utsns *uts;           // UTS namespace: the hostname
+  struct pidns *pidns;         // PID namespace it lives in; never changes
+  struct pidns *pidns_kids;    // PID namespace of its future children
+  int pids[MAXPIDLVL];         // Pid at each level; pid is pids[0]
   char name[16];               // Process name (debugging)
 };
 
