@@ -15,31 +15,31 @@ Fill in this file and hand it in with your code. Replace each
 
 > Why does `fork` share the UTS namespace, while `unshare` gives the caller a copy? What would a container's processes see if `fork` gave every child a copy?
 
-**Answer:** (your answer)
+**Answer:** The purpose of `unshare` is to create a new namespace, the purpose of a namespace is to be shared across a process tree. If `fork` gave every child a new namespace, every process (including countainers) would see themselves as the only process, with PID 1.
 
 ### Question 1.2
 
 > When can a slot of `utsns[]` be reused? Suppose `exit()` did not drop the reference: after how many `unshare -u` commands (each in a process that exits) does `unshare` fail, and why that number?
 
-**Answer:** (your answer)
+**Answer:** Availability is tracked with reference counting; if `ns->ref == 0` the slot is free. If `exit()` did not drop the reference, the slot would never be freed and `unshare` would fail after the 8th (`NUTS`, accounting for the root namespace created by `userinit`) call, since disused namespaces are never freed.
 
 ### Question 1.3
 
 > `hostname c1` runs in a child process of the shell. Why does it change the shell's prompt? What does `unshare -u hostname c1` change, and why?
 
-**Answer:** (your answer)
+**Answer:** If the shell and the child process share a namespace, modifications to the namespace in the child are visible to the shell. `unshare -u hostname c1` has no visible effect; it creates a new process with a new namespace, which sets the name of the namespace and immediately terminates, leaving the renamed child namespace unused.
 
 ### Question 1.4
 
 > Why do `sethostname()` and `gethostname()` copy the name through a local buffer, instead of copying between user memory and `uts->name` while they hold `nslock`? xv6 never pages user memory out; name a kernel in which the shortcut would be a real bug, and what goes wrong.
 
-**Answer:** (your answer)
+**Answer:** The kernel should avoid holding a lock while accessing user memory, since the user memory access can cause a page fault. Copying user memory to the kernel stack first, then holding the lock for a kernel-to-kernel copy avoids this possibility. Linux could encounter a real bug here: the user memory access  faults, the kernel process sleeps while waiting for the page, still holding the lock, which violates locking rules. I think this could cause a kernel deadlock or an explicit kernel error depending on the implementation.
 
 ### Question 1.5
 
 > Suppose `userinit()` did not set `p->uts`. Follow the first `fork()` and the shell's first prompt: what does the kernel read and write, at which addresses, and why does it not fault? What would change if xv6 linked user programs at 0x1000 and left page 0 unmapped?
 
-**Answer:** (your answer)
+**Answer:** `p->uts` points to address 0, and this `p->uts` pointer is shared with child processes. Since the address is mapped, no error occurs, but the first access to this address is by `sh`, which reads the wrong values for `p->uts->name`, and prints garbage. If page 0 was unmapped, this would be a page fault instead of silent unexpected behavior - which seems preferable.
 
 
 ## Part 2: `chroot`, a root directory per process
