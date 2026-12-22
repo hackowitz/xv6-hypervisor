@@ -276,10 +276,10 @@ sethostname(char *name)
   struct proc *curproc = myproc();
   char buf[HOSTNAMESZ];
   if (strlen(name) >= HOSTNAMESZ) return -1;
-  acquire(&nslock);
   strncpy(buf, name, HOSTNAMESZ);
-  release(&nslock);
+  acquire(&nslock);
   strncpy(curproc->uts->name, buf, HOSTNAMESZ);
+  release(&nslock);
   return 0;
 }
 
@@ -291,9 +291,9 @@ gethostname(char *buf, int n)
   struct proc *curproc = myproc();
   char name[HOSTNAMESZ];
   acquire(&nslock);
-  safestrncpy(name, curproc->uts->name, n);
+  safestrcpy(name, curproc->uts->name, n);
   release(&nslock);
-  safestrncpy(buf, name, n);
+  strncpy(buf, name, n);
   return 0;
 }
 
@@ -317,9 +317,25 @@ static int
 unshareuts(void)
 {
   struct proc *curproc = myproc();
-  struct utsns *ns;
+  struct utsns *ns, *end = utsns + NUTS;
 
-  /* HW4 Part 1: write this function; see HW4.md. */
+  acquire(&nslock);
+  for (ns = utsns; ns < end; ++ns) {
+    cprintf("debug uts unshare: %x <= %x < %x\n", utsns, ns, end);
+    if (ns->ref == 0) {
+      // relocate refcount
+      ns->ref++;
+      curproc->uts->ref--;
+      // copy hostname
+      strncpy(ns->name, curproc->uts->name, HOSTNAMESZ);
+      // reassign processes' namespace
+      curproc->uts = ns;
+      release(&nslock);
+      return 0;
+    }
+  }
+  // not found
+  release(&nslock);
   return -1;
 }
 
