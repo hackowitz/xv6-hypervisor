@@ -178,6 +178,12 @@ userinit(void)
   safestrcpy(p->name, "initcode", sizeof(p->name));
   p->cwd = namei("/");
 
+  // The first process gets the host's UTS namespace, slot 0. No
+  // process runs yet, so we need no lock.
+  utsns[0].ref = 1;
+  safestrcpy(utsns[0].name, "xv6", HOSTNAMESZ);
+  p->uts = &utsns[0];
+
   // this assignment to p->state lets other cores
   // run this process. the acquire forces the above
   // writes to be visible, and the lock is also needed
@@ -244,6 +250,11 @@ fork(void)
       np->ofile[i] = filedup(curproc->ofile[i]);
   np->cwd = idup(curproc->cwd);
 
+  acquire(&nslock);
+  np->uts = curproc->uts;  // the child shares the parent's hostname
+  np->uts->ref++;
+  release(&nslock);
+
   safestrcpy(np->name, curproc->name, sizeof(curproc->name));
 
   pid = np->pid;
@@ -264,9 +275,12 @@ sethostname(char *name)
 {
   struct proc *curproc = myproc();
   char buf[HOSTNAMESZ];
-
-  /* HW4 Part 1: write this function; see HW4.md. */
-  return -1;
+  if (strlen(name) >= HOSTNAMESZ) return -1;
+  acquire(&nslock);
+  strncpy(buf, name, HOSTNAMESZ);
+  release(&nslock);
+  strncpy(curproc->uts->name, buf, HOSTNAMESZ);
+  return 0;
 }
 
 // Copy the hostname of the caller's UTS namespace to buf, at most n
@@ -276,9 +290,11 @@ gethostname(char *buf, int n)
 {
   struct proc *curproc = myproc();
   char name[HOSTNAMESZ];
-
-  /* HW4 Part 1: write this function; see HW4.md. */
-  return -1;
+  acquire(&nslock);
+  safestrncpy(name, curproc->uts->name, n);
+  release(&nslock);
+  safestrncpy(buf, name, n);
+  return 0;
 }
 
 // Move the caller to new namespaces, given by flags. If a later flag
@@ -403,6 +419,11 @@ exit(void)
   iput(curproc->cwd);
   end_op();
   curproc->cwd = 0;
+
+  acquire(&nslock);
+  curproc->uts->ref--;  // at 0 the slot is free
+  release(&nslock);
+  curproc->uts = 0;
 
   acquire(&ptable.lock);
 
