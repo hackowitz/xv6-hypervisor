@@ -48,31 +48,31 @@ Fill in this file and hand it in with your code. Replace each
 
 > Why does our `chroot` move the working directory, when Linux's does not? Describe the escape it closes, step by step, as `t2`'s "nested chroot" check runs it.
 
-**Answer:** (your answer)
+**Answer:** Linux uses functions `follow_dotdot()` and `follow_dotdot_rcu()`, while XV6 makes special links with name ".." in the filesystem itself. If the cwd is outside the new root, `follow_dotdot*` can check for an excape, while xv6 would blindly follow the link. Our implementation checks at each step of the walk if `ip == root`, which never happens if the initial point is outside the root, wo se must move the cwd to within the new root.
 
 ### Question 2.2
 
 > Why is changing `namex()` enough to confine every system call? Name one way a process can still use a file outside its root after it calls `chroot` (hint: not a path name).
 
-**Answer:** (your answer)
+**Answer:** `namex` is used to resolve every path name to an inode, and so is a simpler sollution than changing every system call. If a process already has a file open, the file handle will survive a chroot and can be used even if it's path lies outside the new root inode.
 
 ### Question 2.3
 
 > Why must the `..` check come before `dirlookup()`? What does `nameiparent("/..")` return with your `namex()`, and why do the callers of `nameiparent()` not mind?
 
-**Answer:** (your answer)
+**Answer:** `dirlookup` could panic, when `..` should have no effect. `nameiparent("/..")` returns the root inode for the process. I don't know what `nameiparent` is supposed to do, and it has no docstring, so I can't speak to why this behavior is acceptable or not, except that it's consistent with the behavior of the "true" filesystem root.
 
 ### Question 2.4
 
 > Suppose `fork()` did not copy `root`, and `namex()` tested `curproc && curproc->root` instead of `curproc` before using the root. Which processes would be confined, which would not, and why does `t2` check absolute paths in a **child** of the process that called `chroot`?
 
-**Answer:** (your answer)
+**Answer:** In my implementation, `chroot`-ed processes would get the true filesystem root, not the processes' root. `t2` checks absolute paths in a child to verify that forked processes inherit the root of their parents, otherwise the chrooted process could excape through it's child.
 
 ### Question 2.5
 
 > What does a container in `/ctr/c1` still share with the host? Give one thing it can do to the host's files, and one thing it can do to the host's processes (before Part 3).
 
-**Answer:** (your answer)
+**Answer:** It shares files via hardlinks, so it coould still modify shared host files - but not delete or rename them from the host. Teh container can also kill host processes, per the part 3 problem description.
 
 
 ## Part 3: The PID namespace

@@ -627,8 +627,7 @@ namex(char *path, int nameiparent, char *name)
   struct inode *ip, *next, *root;
 
   root = curproc == 0 ? iget(ROOTDEV, ROOTINO) : idup(curproc->root);
-  ip = *path == '/' ? root : idup(curproc->cwd);  // start at either / or cwd
-  // FIXME: what if relative path but curproc == 0? Does this ever happen?
+  ip = *path == '/' ? root : idup(curproc->cwd);
 
   while((path = skipelem(path, name)) != 0){
     ilock(ip);
