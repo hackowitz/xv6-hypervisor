@@ -249,6 +249,7 @@ fork(void)
     if(curproc->ofile[i])
       np->ofile[i] = filedup(curproc->ofile[i]);
   np->cwd = idup(curproc->cwd);
+  np->root = idup(curproc->root);
 
   acquire(&nslock);
   np->uts = curproc->uts;  // the child shares the parent's hostname
@@ -433,8 +434,10 @@ exit(void)
 
   begin_op();
   iput(curproc->cwd);
+  iput(curproc->root);
   end_op();
   curproc->cwd = 0;
+  curproc->root = 0;
 
   acquire(&nslock);
   curproc->uts->ref--;  // at 0 the slot is free

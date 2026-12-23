@@ -402,8 +402,24 @@ sys_chroot(void)
   struct inode *ip;
   struct proc *curproc = myproc();
 
-  /* HW4 Part 2: write this function; see HW4.md. */
-  return -1;
+  begin_op();
+  if (argstr(0, &path) < 0 || (ip = namei(path)) == 0) {
+    end_op();
+    return -1;
+  }
+  ilock(ip);
+  if (ip->type != T_DIR) {
+    iunlockput(ip);
+    end_op();
+    return -1;
+  }
+  iunlock(ip);
+  iput(curproc->cwd);
+  iput(curproc->root);
+  end_op();
+  curproc->cwd = ip;
+  curproc->root = ip;
+  return 0;
 }
 
 uint64
