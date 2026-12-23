@@ -4,9 +4,9 @@ Fill in this file and hand it in with your code. Replace each
 `(your answer)` with two or three sentences. Keep the question numbers
 (part.question), and do not delete the questions.
 
-- **Name:**
-- **Machine and environment you tested on** (for example QEMU on a Mac, or on a CADE machine):
-- **How far did you get?** (for example "t1 to t3 pass, t4 fails at its second check"):
+- **Name:** Noah Jackowitz
+- **Machine and environment you tested on** QEMU on arch linux with x86 CPU
+- **How far did you get?** Parts 1 and 2 pass; part 3 fails, and I did not attempt part 4. I'm on a family vacation and I haven't had the time I would have liked to spend on it on such short notice; I hope the ~3/4 parts done is enough for the ~70% I need, but if not I understand.
 
 
 ## Part 1: The UTS namespace
