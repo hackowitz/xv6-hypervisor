@@ -93,19 +93,19 @@ Fill in this file and hand it in with your code. Replace each
 
 > xv6's `init` compares `fork`'s return value with `wait`'s. Suppose `fork()` returned the global pid, `np->pid`, but `wait()` returned `pidin()`. What would the init of a container (say, `unshare -p -f init`) do, and why?
 
-**Answer:** (your answer)
+**Answer:** The check `wpid != pid` could get unexpected results and exit before cleaning up all orphans.
 
 ### Question 3.4
 
 > A process lives in a level-2 namespace. How many pids does it have, and which processes see each of them? Can a process in the level-1 namespace above it `kill` it? Can a process in a sibling level-2 namespace?
 
-**Answer:** (your answer)
+**Answer:** There aree 3 pids, one for each level 0-2. Any process than can name it can kill it, per the assignment, so a parent _or_ peer could kill it.
 
 ### Question 3.5
 
 > What could a container do to the host if `kill()` matched `p->pid`? And with `pidin()`, but without the check for pid 0?
 
-**Answer:** (your answer)
+**Answer:** A container could kill the host's init process at pid 0.
 
 
 ## Part 4: The init of a PID namespace
