@@ -177,6 +177,7 @@ userinit(void)
 
   safestrcpy(p->name, "initcode", sizeof(p->name));
   p->cwd = namei("/");
+  p->root = namei("/");
 
   // The first process gets the host's UTS namespace, slot 0. No
   // process runs yet, so we need no lock.

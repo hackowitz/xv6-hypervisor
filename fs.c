@@ -290,8 +290,7 @@ ilock(struct inode *ip)
   struct buf *bp;
   struct dinode *dip;
 
-  if(ip == 0 || ip->ref < 1)
-    panic("ilock");
+  if (ip == 0 || ip->ref < 1) panic("ilock");
 
   acquiresleep(&ip->lock);
 
@@ -624,15 +623,16 @@ skipelem(char *path, char *name)
 static struct inode*
 namex(char *path, int nameiparent, char *name)
 {
-  struct inode *ip, *next;
+  struct proc* curproc = myproc();
+  struct inode *ip, *next, *root;
 
-  if(*path == '/')
-    ip = iget(ROOTDEV, ROOTINO);
-  else
-    ip = idup(myproc()->cwd);
+  root = curproc == 0 ? iget(ROOTDEV, ROOTINO) : idup(curproc->root);
+  ip = *path == '/' ? root : idup(curproc->cwd);  // start at either / or cwd
+  // FIXME: what if relative path but curproc == 0? Does this ever happen?
 
   while((path = skipelem(path, name)) != 0){
     ilock(ip);
+
     if(ip->type != T_DIR){
       iunlockput(ip);
       return 0;
@@ -642,7 +642,12 @@ namex(char *path, int nameiparent, char *name)
       iunlock(ip);
       return ip;
     }
-    if((next = dirlookup(ip, name, 0)) == 0){
+    // refuse to step above root (in case `chroot`ed)
+    if ((namecmp(name, "..") == 0) && ip == root) {
+      iunlockput(ip);
+      continue;
+    }
+    if ((next = dirlookup(ip, name, 0)) == 0) {
       iunlockput(ip);
       return 0;
     }
