@@ -42,7 +42,6 @@ static struct spinlock nslock;
 static struct utsns utsns[NUTS];
 static struct pidns pidns[NPIDNS];
 
-int nextpid = 1;
 extern void forkret(void);
 extern void trapret(void);
 
@@ -108,9 +107,7 @@ myproc(void) {
 // If found, change state to EMBRYO and initialize
 // state required to run in the kernel.
 // Otherwise return 0.
-static struct proc*
-allocproc(void)
-{
+static struct proc* allocproc(struct pidns* ns) {
   struct proc *p;
   char *sp;
 
@@ -124,8 +121,11 @@ allocproc(void)
   return 0;
 
 found:
+  if (allocpids(p, ns) < 0) {
+    release(&ptable.lock);
+    return 0;
+  }
   p->state = EMBRYO;
-  p->pid = nextpid++;
 
   release(&ptable.lock);
 
@@ -161,8 +161,13 @@ userinit(void)
   struct proc *p;
   extern char _binary_initcode_start[], _binary_initcode_size[];
 
-  p = allocproc();
-  
+  // The host's PID namespace, slot 0. No process runs yet, so we need no lock.
+  pidns[0].nextpid = 1;
+  p = allocproc(&pidns[0]);
+  pidns[0].ref = 2;  // init's pidns and pidns_kids
+  pidns[0].reaper = p;
+  p->pidns_kids = &pidns[0];
+
   initproc = p;
   if((p->pml4 = setupkvm()) == 0)
     panic("userinit: out of memory?");
@@ -228,7 +233,7 @@ fork(void)
   struct proc *curproc = myproc();
 
   // Allocate process.
-  if((np = allocproc()) == 0){
+  if ((np = allocproc(curproc->pidns_kids)) == 0) {
     return -1;
   }
 
@@ -255,14 +260,18 @@ fork(void)
   acquire(&nslock);
   np->uts = curproc->uts;  // the child shares the parent's hostname
   np->uts->ref++;
+  np->pidns_kids = np->pidns;  // allocproc set pidns
+  np->pidns->ref += 2;
   release(&nslock);
 
   safestrcpy(np->name, curproc->name, sizeof(curproc->name));
 
-  pid = np->pid;
+  pid = pidin(np, curproc->pidns);  // the child's pid as we see it
 
   acquire(&ptable.lock);
 
+  if (np->pids[np->pidns->level] == 1)
+    np->pidns->reaper = np;  // the first process is the namespace's init
   np->state = RUNNABLE;
 
   release(&ptable.lock);
@@ -351,8 +360,33 @@ unsharepid(void)
   struct proc *curproc = myproc();
   struct pidns *ns, *parent = curproc->pidns;
 
-  /* HW4 Part 3: write this function; see HW4.md. */
-  return -1;
+  if (curproc->pidns_kids != parent) return -1;
+  if (parent->level + 1 >= MAXPIDLVL) return -1;
+
+  acquire(&nslock);
+
+  // find first available ns
+  for (ns = pidns; ns < &pidns[NELEM(pidns)]; ns++) {
+    if (ns->ref == 0) break;
+  }
+
+  if (ns == &pidns[NELEM(pidns)]) {
+    release(&nslock);
+    return -1;
+  }
+
+  ns->level = parent->level + 1;
+  ns->parent = parent;
+  ns->nextpid = 1;
+  ns->reaper = 0;
+  ns->ref = 1;  // curproc->pidns_kids
+
+  // The parent's reference count is unchanged:
+  // -1 for the old pidns_kids, +1 for ns->parent.
+  curproc->pidns_kids = ns;
+
+  release(&nslock);
+  return 0;
 }
 
 // Give p a pid in ns and in every namespace above it, and make ns its
@@ -361,17 +395,24 @@ unsharepid(void)
 static int
 allocpids(struct proc *p, struct pidns *ns)
 {
-  struct pidns *q;
+  struct pidns* q;
 
-  /* HW4 Part 3: write this function; see HW4.md. */
-  return -1;
+  // if any parents have exited (reaper is 0 but pids have run already), exit
+  for (q = ns; q; q = q->parent)
+    if ((q->reaper == 0) && (q->nextpid > 1)) return -1;
+
+  for (q = ns; q; q = q->parent) p->pids[q->level] = q->nextpid++;
+  p->pid = p->pids[0];
+  p->pidns = ns;
+  return 0;
 }
 
 // Is namespace a ns itself, or nested in ns?
 static int
 nested(struct pidns *a, struct pidns *ns)
 {
-  /* HW4 Part 3: write this function; see HW4.md. */
+  for (; a && a->level > ns->level; a = a->parent)
+    if (a == ns) return 1;
   return 0;
 }
 
@@ -380,8 +421,7 @@ nested(struct pidns *a, struct pidns *ns)
 int
 pidin(struct proc *p, struct pidns *ns)
 {
-  /* HW4 Part 3: write this function; see HW4.md. */
-  return 0;
+  return nested(p->pidns, ns) ? p->pids[ns->level] : 0;
 }
 
 // Drop a reference to ns. A namespace no longer used drops its
@@ -483,8 +523,13 @@ wait(void)
         continue;
       havekids = 1;
       if(p->state == ZOMBIE){
-        // Found one.
-        pid = p->pid;
+        // Found one. Its parent may be in another namespace, so the references
+        // go only now.
+        pid = pidin(p, curproc->pidns);
+        pidnsput(p->pidns);
+        pidnsput(p->pidns_kids);
+        p->pidns = 0;
+        p->pidns_kids = 0;
         kfree(p->kstack);
         p->kstack = 0;
         freevm(p->pml4);
@@ -678,10 +723,11 @@ int
 kill(int pid)
 {
   struct proc *p;
-
+  if (pid < 1) return -1;
   acquire(&ptable.lock);
   for(p = ptable.proc; p < &ptable.proc[NPROC]; p++){
-    if(p->pid == pid){
+    // FIXME: this should be the "caller's" namespace
+    if (pid == pidin(p, p->pidns->parent)) {
       p->killed = 1;
       // Wake process from sleep if necessary.
       if(p->state == SLEEPING)

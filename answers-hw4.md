@@ -81,13 +81,13 @@ Fill in this file and hand it in with your code. Replace each
 
 > Why does `CLONE_NEWPID` apply to the caller's children, while `CLONE_NEWUTS` applies to the caller itself?
 
-**Answer:** (your answer)
+**Answer:** a PID cannot be changes after process creation, but the namespace can - so newpit must apply to children only, not the caller itself.
 
 ### Question 3.2
 
 > Why does `wait()` drop the namespace references, and not `exit()`? Describe a sequence of events that goes wrong if `exit()` drops them.
 
-**Answer:** (your answer)
+**Answer:** Bevcause the process's pid must be mapped via it's parent namespaces - so the reference must still be held. If not, the pidns slot might have been freed and reused by a different process, which would use the wrong level values.
 
 ### Question 3.3
 

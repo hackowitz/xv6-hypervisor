@@ -36,11 +36,7 @@ sys_kill(void)
   return kill(pid);
 }
 
-uint64
-sys_getpid(void)
-{
-  return myproc()->pid;
-}
+uint64 sys_getpid(void) { return pidin(myproc(), myproc()->pidns); }
 
 uint64
 sys_sbrk(void)
